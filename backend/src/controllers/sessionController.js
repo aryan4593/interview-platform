@@ -1,23 +1,33 @@
+import { randomUUID } from "node:crypto";
 import { chatClient, streamClient } from "../lib/stream.js";
 import Session from "../models/Sessions.js";
 
-export async function createSession(req,res) {
+async function deleteStreamResource(resource) {
     try {
-        const {problem, difficulty} = req.body;
+        await resource.delete();
+    } catch (error) {
+        if (error.status !== 404 && error.metadata?.responseCode !== 404 && error.code !== 16) throw error;
+    }
+}
+
+export async function createSession(req,res) {
+    const resources = [];
+    try {
+        const {problem, difficulty} = req.body ?? {};
         const userId = req.user._id;
         const clerkId = req.user.clerkId;
 
-        if(!problem || !difficulty){
+        if(typeof problem !== "string" || !problem.trim() || !["easy", "medium", "hard"].includes(difficulty)){
             return res.status(400).json({message:"Problem or difficulty required"});
         }
 
-        //generate uniuqe call id for stream video
-
-        const callId = `session_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-        const session = await Session.create({problem, difficulty, host:userId,callId});
+        const callId = `session_${randomUUID()}`;
+        const session = new Session({problem: problem.trim(), difficulty, host:userId,callId});
 
         ///create stream video call
-        await streamClient.video.call("default",callId).getOrCreate({
+        const call = streamClient.video.call("default", callId);
+        resources.push(call);
+        await call.getOrCreate({
             data:{
                 created_by_id:clerkId,
                 custom:{problem,difficulty,sessionId:session._id.toString()}
@@ -25,18 +35,23 @@ export async function createSession(req,res) {
         });
 
         //chat msging
-
         const channel = chatClient.channel("messaging",callId,{
             name:`${problem} Session`,
             created_by_id:clerkId,
             members:[clerkId]
         });
 
+        resources.push(channel);
         await channel.create();
+        await session.save();
         // console.log("session created successfully", session);
         res.status(201).json({session});
 
     } catch (error) {
+        const cleanup = await Promise.allSettled(resources.map(deleteStreamResource));
+        for (const result of cleanup) {
+            if (result.status === "rejected") console.error("Session cleanup failed", result.reason.message);
+        }
         console.log('error in createSession controller',error.message);
         res.status(500).json({message:"internal server error"})
     }
@@ -79,7 +94,7 @@ export async function getSessionById(req,res) {
         .populate("participant", "name email profileImage clerkId");
 
 
-        if(!session) return res.status(404).json({message:"status not found"});
+        if(!session) return res.status(404).json({message:"session not found"});
 
         res.status(200).json({session});
     } catch (error) {
@@ -94,20 +109,18 @@ export async function joinSession(req,res) {
         const userId = req.user._id;
         const clerkId = req.user.clerkId;
         
-        const session = await Session.findById(id);
-        
-        if(!session) return res.status(404).json({message:"session not found"});
-        //check if session is not active
-        if(session.status != 'active') return res.status(404).json({message:"session is not active"})
-        /// check if isession is already full
-        if(session.participant) return res.status(409).json({message:"session is full"});
+        const session = await Session.findOneAndUpdate(
+            { _id: id, status: "active", host: { $ne: userId }, participant: { $in: [null, userId] } },
+            { $set: { participant: userId } },
+            { new: true }
+        );
+        if (!session) {
+            const existing = await Session.findById(id);
+            if (!existing) return res.status(404).json({ message: "Session not found" });
+            if (existing.host.equals(userId)) return res.status(403).json({ message: "Host already belongs to this session" });
+            return res.status(409).json({ message: "Session is full or inactive" });
+        }
 
-        if(session.host.toString() == userId.toString()) return res.status(404).json({message:"host can't join their own session as participant"})
-
-        session.participant = userId;
-
-        await session.save();
-        
         const channel = chatClient.channel("messaging", session.callId);
         await channel.addMembers([clerkId]);
         
@@ -127,29 +140,29 @@ export async function endSession(req,res) {
         
         const session = await Session.findById(id);
         
-        if(!session) return res.status(400).json({message:"Session not found"});
+        if(!session) return res.status(404).json({message:"Session not found"});
         
         /// check if user is host
         
         if(session.host.toString() !== userId.toString()){
-            return res.status(400).json({message:"Only the host can end the session"});
+            return res.status(403).json({message:"Only the host can end the session"});
         } 
         
         // check if already completed
         
         if(session.status == "completed"){
-            return res.status(400).json({message:"sessionn is already completed"});
+            return res.status(200).json({session, message:"Session already completed"});
         }
 
         
         //delete call
         const call = streamClient.video.call("default", session.callId);
-        await call.delete();
+        await deleteStreamResource(call);
         
         //delete chat
         
         const chatChannel = chatClient.channel("messaging", session.callId);
-        await chatChannel.delete();
+        await deleteStreamResource(chatChannel);
         
         session.status = "completed";
         await session.save();

@@ -19,7 +19,7 @@ const syncUser = inngest.createFunction(
       image_url,
     } = event.data;
 
-    const email = email_addresses?.[0]?.email_address;
+    const email = email_addresses?.find(address => address.id === event.data.primary_email_address_id)?.email_address ?? email_addresses?.[0]?.email_address;
 
     if (!email) {
       throw new Error("User email not found in Clerk event");
@@ -28,12 +28,12 @@ const syncUser = inngest.createFunction(
     const newUser = {
       clerkId: id,
       email,
-      name: [first_name, last_name].filter(Boolean).join(" "),
+      name: [first_name, last_name].filter(Boolean).join(" ") || email,
       profileImage: image_url,
     };
 
    
-    await User.create(newUser);
+    await User.updateOne({ clerkId: id }, { $set: newUser }, { upsert: true, runValidators: true });
 
     await upsertStreamUser({
       id: newUser.clerkId.toString(),
@@ -51,7 +51,7 @@ const deleteUserFromDB = inngest.createFunction(
 
     const { id } = event.data;
     await User.deleteOne({ clerkId: id });
-    await deleteStreamUser(id,toString());
+    await deleteStreamUser(id);
   }
 );
 

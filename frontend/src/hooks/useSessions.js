@@ -38,7 +38,7 @@ export const useCreateSession = ()=>{
         mutationKey:["createSession"],
         mutationFn:sessionApi.createSession,
         onSuccess: ()=> toast.success("Session created successfully"),
-        onError : (error)=> toast.error(error.resoponse?.data?.message || "failed to create room"),
+        onError : (error)=> toast.error(error.response?.data?.message || "failed to create room"),
     })
     return result;
 }
@@ -48,7 +48,7 @@ export const useJoinSession = (id)=>{
         mutationKey:["joinSession"],
         mutationFn:sessionApi.joinSession,
         onSuccess: ()=> toast.success("Session Joined successfully"),
-        onError : (error)=> toast.error(error.resoponse?.data?.message || "failed to join session"),
+        onError : (error)=> toast.error(error.response?.data?.message || "failed to join session"),
     })
     return result;
 }
@@ -58,7 +58,7 @@ export const useEndSession = ()=>{
         mutationKey:["endSession"],
         mutationFn:sessionApi.endSession,
         onSuccess: ()=> toast.success("Session ended successfully"),
-        onError : (error)=> toast.error(error.resoponse?.data?.message || "Failed to end session"),
+        onError : (error)=> toast.error(error.response?.data?.message || "Failed to end session"),
     })
     return result;
 }

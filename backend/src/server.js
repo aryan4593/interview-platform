@@ -1,5 +1,6 @@
 import express from "express"
-import path, { dirname } from "path"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ENV } from "./lib/env.js";
 import { connectDB } from "./lib/db.js";
 import cors from "cors"
@@ -12,7 +13,7 @@ import sessionRoutes from './routes/sessionRoute.js'
 const app = express();
 const PORT = process.env.PORT || ENV.PORT ||  3802;
 
-const __dirname = path.resolve();
+const frontendDist = fileURLToPath(new URL("../../frontend/dist/", import.meta.url));
 
 //middlewares
 app.use(express.json());
@@ -24,7 +25,7 @@ app.get("/health", (req, res)=>{
     res.status(200).json({msg:"API is up and running"});
 });
 
-app.use("/api/ingest", serve({client:inngest, functions}))
+app.use(["/api/ingest", "/api/inngest"], serve({client:inngest, functions}))
 app.use("/api/chats",chatRoutes)
 app.use('/api/sessions', sessionRoutes)
 
@@ -34,10 +35,10 @@ app.get("/video-calls", protectRoute, (req, res)=>{
 
 //Make this app deployment ready
 if(ENV.NODE_ENV === "production"){
-    app.use(express.static(path.join(__dirname, "../frontend/dist")));
+    app.use(express.static(frontendDist));
 
     app.get("/{*any}", (req, res)=>{
-        res.sendFile(path.join(__dirname, "../frontend/dist"));
+        res.sendFile(path.join(frontendDist, "index.html"));
     })
 }
 console.log(PORT)
@@ -45,12 +46,13 @@ console.log(PORT)
 
 const startSever = async ()=>{
     try {
-        connectDB();
+        await connectDB();
         app.listen(PORT,()=>{
             console.log(`server is running on http://localhost:${PORT}`)
         })
     } catch (error) {
-        console.error("Error starting the server ", error);
+        console.error("Error starting the server ", error.message);
+        process.exitCode = 1;
     }
 }
 

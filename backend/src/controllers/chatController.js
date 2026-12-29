@@ -7,10 +7,10 @@ export async function getStreamToken(req,res) {
             token,
             userId:req.user.clerkId,
             userName:req.user.name,
-            userImage:req.user.Image,
+            userImage:req.user.profileImage,
         })
     } catch (error) {
         console.log("Error in getting getStreamToken Controller", error);
-        req.status(500).json({message:"internel server error"});
+        res.status(500).json({message:"internal server error"});
     }   
 }
